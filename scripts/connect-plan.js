@@ -10,7 +10,7 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { frontmatter, isConnected, countRuns, dataDir } = require('./log-run.js');
+const { frontmatter, isConnected, countRuns, dataDir, skillMode } = require('./log-run.js');
 const { sharedOf, folder } = require('./family.js');
 
 const DEFAULT_RUBRIC = 'references/rubric.md';
@@ -215,7 +215,10 @@ function findSkill(name, { home, cwd, root }) {
   };
 }
 
+// Every skill in the user and project folders; a connected one carries its mode, read from
+// config.json beside the ledger.
 function listSkills({ home, cwd, ledger }) {
+  const dir = path.dirname(ledger);
   const out = [];
   for (const [root, base] of [['user', path.join(home, '.claude', 'skills')], ['project', path.join(cwd, '.claude', 'skills')]]) {
     if (root === 'project' && path.resolve(base) === path.resolve(path.join(home, '.claude', 'skills'))) continue;
@@ -223,7 +226,8 @@ function listSkills({ home, cwd, ledger }) {
     try { names = fs.readdirSync(base); } catch { continue; }
     for (const skill of names) {
       if (!fs.existsSync(path.join(base, skill, 'SKILL.md'))) continue;
-      out.push({ skill, root, connected: isConnected(skill, cwd, home), runs: countRuns(ledger, skill) });
+      const connected = isConnected(skill, cwd, home);
+      out.push({ skill, root, connected, runs: countRuns(ledger, skill), mode: connected ? skillMode(dir, skill) : null });
     }
   }
   return out.sort((a, b) => (a.connected - b.connected) || (b.runs - a.runs) || a.skill.localeCompare(b.skill));

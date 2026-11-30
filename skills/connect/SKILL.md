@@ -123,8 +123,9 @@ the Edit tool, keeping any other keys that entry already has. Say it in one line
 *"Auto-fix is on: when a run goes wrong, skill-coach fixes the skill by itself and
 `/skill-coach:undo` reverses it."* A value the skill already has is kept.
 Create the file as
-`{"defaults":{"text_auto":"on","logic_auto":"on","score_after_run":"on"},"skills":{}}`
-first if it does not exist.
+`{"defaults":{"mode":"disabled","text_auto":"on","logic_auto":"on","score_after_run":"on"},"skills":{}}`
+first if it does not exist. Never write `mode`: only `/skill-coach:enable` and
+`/skill-coach:disable` change it.
 
 ## 4. Preview
 
@@ -158,8 +159,15 @@ No yes → stop.
 
 Run `<plan>` once more with the same `--cwd` and `--root` (and `--shared`). Both `state: "connected"`
 and `hookConnected: true` are required. If either is missing, say the skill did not
-connect and point to `/skill-coach:undo <change id>`. Otherwise say in one line: *"Connected `<skill>`. Every run is recorded; a run with trouble is scored.
-Undo with `/skill-coach:undo <change id>`."*
+connect and point to `/skill-coach:undo <change id>`. Otherwise read the skill's `mode`
+(as run-end reads it: its own entry, else `defaults`, else `disabled`) and say in one
+line:
+
+- `enabled` → *"Connected `<skill>`. Every run is recorded; a run with trouble is
+  scored. Undo with `/skill-coach:undo <change id>`."*
+- otherwise → *"Connected `<skill>`, disabled for now: its runs are recorded, never
+  scored or changed. Turn it on with `/skill-coach:enable <skill>`. Undo with
+  `/skill-coach:undo <change id>`."* Never offer to enable it: that is the user's call.
 
 ## Upgrade a connected skill
 

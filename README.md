@@ -5,7 +5,8 @@ A Claude Code plugin that makes your own skills better while you use them.
 It records every skill run, scores the runs that had trouble, and fixes the skill for
 you: **wording fixes are applied automatically, step and rule fixes too unless you
 turn that off for a skill.** Every change is logged with its before and after text
-and can be undone with one command. Its records stay in a private folder on your
+and can be undone with one command. Each skill starts disabled: nothing is scored or
+changed until you enable it. Its records stay in a private folder on your
 machine; the only thing sent anywhere is what Claude reads during your normal session.
 
 After a run that went wrong, you see one line:
@@ -34,10 +35,24 @@ A clean run prints nothing and costs almost nothing.
    /skill-coach:connect release-notes
    ```
 
-3. **Use the skill as usual.** When a run has trouble (you correct it, it hits an
+3. **Enable it** when you are ready. A connected skill starts disabled: its runs are
+   recorded, never scored or changed. `/skill-coach:disable` turns it off again.
+
+   ```
+   /skill-coach:enable release-notes
+   ```
+
+4. **Use the skill as usual.** When a run has trouble (you correct it, it hits an
    error, it runs long, it pulls in a very large tool result, you ask for something the
    skill has no step for, or it's every 10th run as a spot check), you get the score
    line. `/skill-coach:undo` reverts any change.
+
+## What's new in 0.3
+
+- **Disabled by default.** Every connected skill, the ones connected before 0.3
+  included, starts disabled until you run `/skill-coach:enable <skill>` (or `all`).
+  `/skill-coach:disable` turns it off again. See
+  [Enable a skill](docs/guide.md#enable-a-skill).
 
 ## What's new in 0.2
 

@@ -114,8 +114,11 @@ test('listSkills shows unconnected skills, most used first', () => {
   const rows = ['used-a-lot', 'used-a-lot', 'used-a-lot', 'used-once', 'already-on'].map((skill) => JSON.stringify({ type: 'run', skill }));
   fs.writeFileSync(ledger, rows.join('\n') + '\n');
   const list = listSkills({ home: t.h, cwd: t.project, ledger });
-  assert.deepEqual(list.map((s) => [s.skill, s.connected, s.runs]), [
-    ['used-a-lot', false, 3], ['used-once', false, 1], ['already-on', true, 1]]);
+  assert.deepEqual(list.map((s) => [s.skill, s.connected, s.runs, s.mode]), [
+    ['used-a-lot', false, 3, null], ['used-once', false, 1, null], ['already-on', true, 1, 'disabled']]);
+  // The mode comes from config.json beside the ledger.
+  fs.writeFileSync(path.join(t.h, 'config.json'), JSON.stringify({ skills: { 'already-on': { mode: 'enabled' } } }));
+  assert.equal(listSkills({ home: t.h, cwd: t.project, ledger }).find((s) => s.skill === 'already-on').mode, 'enabled');
 });
 
 test('a byte-order mark and a padded closer still connect where the hook looks', () => {

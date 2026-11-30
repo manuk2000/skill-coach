@@ -2,7 +2,8 @@
 
 skill-coach makes your own skills better while you use them. It watches every run,
 scores the runs that had trouble, and fixes the skill for you. Every change is logged
-with its before and after text, and one command undoes it.
+with its before and after text, and one command undoes it. Nothing is scored or
+changed for a skill until you [enable it](#enable-a-skill).
 
 - [One run, step by step](#one-run-step-by-step)
 - [Install](#install)
@@ -21,7 +22,7 @@ with its before and after text, and one command undoes it.
 ## One run, step by step
 
 You have a skill called `release-notes` that writes the notes for a new version of
-your app, and you have connected it to skill-coach.
+your app, and you have connected it to skill-coach and enabled it.
 
 1. **You** ask: *"write the release notes for version 2.4."* The skill answers with a
    list of the changes.
@@ -106,6 +107,24 @@ Settings).
 - `/skill-coach:undo <change id>` disconnects the skill again. The id is in the
   confirmation line.
 
+### Enable a skill
+
+A connected skill starts **disabled**: its runs are recorded, but it is never scored
+or changed, and no agent runs for it. Turn it on when you are ready:
+
+```
+/skill-coach:enable release-notes
+```
+
+- `/skill-coach:enable all` turns it on for every connected skill, and for skills you
+  connect later.
+- `/skill-coach:disable release-notes` (or `all`) turns it off again. Its notes,
+  waiting fixes and past changes stay, and `/skill-coach:undo` still works.
+- Either command without a name lists your connected skills and whether each is
+  enabled.
+- It takes effect from the skill's next run. `/skill-coach:analyze` never scores a
+  disabled skill either.
+
 ### Connect by hand
 
 Add this to the skill's `SKILL.md` frontmatter:
@@ -136,13 +155,15 @@ Then write `references/rubric.md`, the rules the skill is scored by. Ask Claude 
 *"use the skill-coach rubric-builder agent for release-notes"*: it returns a draft,
 what it decided for you, and only the questions it can't answer itself. You save it.
 
-A skill connected by hand gets one question the first time it is scored:
+Then [enable it](#enable-a-skill). A skill connected by hand gets one question the
+first time it is scored:
 *"Auto-improvement of logic is on for `release-notes`. Turn it off?"* No answer
 means it stays on.
 
 ## When a run gets scored
 
-Only when one of these happened. Otherwise the run is just recorded.
+Only when the skill is [enabled](#enable-a-skill) and one of these happened. Otherwise
+the run is just recorded.
 
 | What happened | Example |
 |---|---|
@@ -341,6 +362,8 @@ check: keeping the bulk out of the main session was right.
 | Command | What it does |
 |---|---|
 | `/skill-coach:connect [skill] [--root user\|project]` | Connects one skill, or brings a connected one up to date. Without a name, lists your unconnected skills. `--root` chooses between your user skills and the project's skills. |
+| `/skill-coach:enable [skill\|all]` | Turns skill-coach on for one connected skill, or for all of them. Connected skills start disabled. Without a name, lists your connected skills and whether each is enabled. |
+| `/skill-coach:disable [skill\|all]` | Turns it off again. Runs are still recorded, never scored or changed. |
 | `/skill-coach:undo [change id]` | Reverts a change; the last one when no id is given. It reverts only that change's text. If the text was edited since, it refuses and shows you the backup instead. It never deletes a file the change created; it gives you the `rm` line. |
 | `/skill-coach:analyze [skill] [period]` | What changed since last time, fixes waiting for your approval, how often each skill and each family had trouble, problems that keep coming back, and busy skills that aren't connected yet. Period: `session` (default), `7d`, `30d` or `all`. |
 
@@ -351,6 +374,7 @@ skills, and any skill can override it.
 
 | Setting | Controls | Default |
 |---|---|---|
+| `mode` | `enabled`: the skill is scored and fixed. `disabled`: its runs are only recorded. Set it with `/skill-coach:enable` and `/skill-coach:disable`. | `disabled` |
 | `text_auto` | Wording fixes apply by themselves | `on` |
 | `logic_auto` | Step and rule fixes apply by themselves | `on`, asked once per skill |
 | `score_after_run` | Runs with trouble get scored at the end | `on` |
@@ -359,9 +383,9 @@ skills, and any skill can override it.
 
 ```json
 {
-  "defaults": { "text_auto": "on", "logic_auto": "on", "score_after_run": "on", "large_result_kb": 40 },
+  "defaults": { "mode": "disabled", "text_auto": "on", "logic_auto": "on", "score_after_run": "on", "large_result_kb": 40 },
   "skills": {
-    "release-notes": { "logic_auto": "off", "large_result_kb": 80, "large_result_ignore": ["read_docs"] }
+    "release-notes": { "mode": "enabled", "logic_auto": "off", "large_result_kb": 80, "large_result_ignore": ["read_docs"] }
   }
 }
 ```
@@ -421,8 +445,13 @@ aren't connected yet.
 `/skill-coach:analyze` lists every change since you last ran it, or read `changes.md`.
 
 **How do I stop it for one skill?**
-Set `"score_after_run": "off"` for that skill in `config.json`. Runs are still
-recorded.
+`/skill-coach:disable <skill>`. Runs are still recorded, never scored or changed. To
+stop only the scoring after each run and keep `/skill-coach:analyze` scoring it, set
+`"score_after_run": "off"` for that skill in `config.json` instead.
+
+**I upgraded and nothing gets scored any more.**
+Since 0.3 every connected skill starts disabled, the ones connected before included.
+Run `/skill-coach:enable all`, or enable the skills one by one.
 
 **Does it learn from my undos?**
 Yes. An undo counts as a rejection of that fix. A scoring rule rejected 3 times is

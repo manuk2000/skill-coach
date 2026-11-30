@@ -48,7 +48,8 @@ reject each, in one message, and wait for the answer.
 
 ## 3. Rates per skill and family
 
-For the period, per skill: runs (`run` lines in `ledger.jsonl`), scored runs (rows in
+For the period, per skill: its mode (`enabled` or `disabled`, read as run-end reads
+it), runs (`run` lines in `ledger.jsonl`), scored runs (rows in
 the notes' Scores table), changes applied (`done` in `changes.md`, not counting kind
 `connect`), changes undone
 (`undone`), proposals waiting. A table, with denominators.
@@ -86,6 +87,8 @@ and suggest `/skill-coach:connect <skill>` for the most used ones.
 
 ## 6. Scoring this session (period `session` only)
 
-For each connected skill with a `run` line in this session and no Scores row for
-this session yet: invoke `skill-coach:run-end` with the skill's name as the call's
-argument and `reason: analyze`. Other periods only report and call no agent.
+For each connected skill whose mode is `enabled`, with a `run` line in this session
+and no Scores row for this session yet: invoke `skill-coach:run-end` with the skill's
+name as the call's argument and `reason: analyze`. A disabled skill is never scored;
+name the ones that ran in one line, with `/skill-coach:enable <skill>`. Other periods
+only report and call no agent.

@@ -1,7 +1,7 @@
 {
   "name": "skill-coach",
-  "version": "0.2.1",
-  "description": "Records every skill run, scores runs that had trouble, cost too much or asked for something new, and improves your skills with undoable automatic changes.",
+  "version": "0.3.0",
+  "description": "Records every skill run and, for the skills you enable, scores runs that had trouble, cost too much or asked for something new, and improves them with undoable automatic changes.",
   "author": {
     "name": "Manuk Asatryan",
     "url": "https://github.com/manuk2000"

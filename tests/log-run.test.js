@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawn, spawnSync } = require('node:child_process');
-const { main, isConnected, countRuns, dataDir, largeResultKb, largeResultIgnore, endedRun, costNote } = require('../scripts/log-run.js');
+const { main, isConnected, countRuns, dataDir, largeResultKb, largeResultIgnore, skillMode, endedRun, costNote } = require('../scripts/log-run.js');
 
 const SCRIPT = path.join(__dirname, '..', 'scripts', 'log-run.js');
 const FIX = path.join(__dirname, 'fixtures');
@@ -28,8 +28,13 @@ function setup() {
     const rows = Array.from({ length: count }, (_, i) => JSON.stringify({ type: 'run', skill, n: i + 1 }));
     fs.appendFileSync(ledger, rows.join('\n') + '\n');
   };
-  return { home, project, env, ledger, readLedger, event, writeSkill, seed };
+  const configure = (config) => {
+    fs.mkdirSync(env.SKILL_COACH_DATA, { recursive: true });
+    fs.writeFileSync(path.join(env.SKILL_COACH_DATA, 'config.json'), JSON.stringify(config));
+  };
+  return { home, project, env, ledger, readLedger, event, writeSkill, seed, configure };
 }
+const ENABLED = { defaults: { mode: 'enabled' } };
 
 test('dataDir prefers SKILL_COACH_DATA, else ~/.claude/self-improvement', () => {
   assert.equal(dataDir({ SKILL_COACH_DATA: '/x/y' }), '/x/y');
@@ -97,6 +102,7 @@ test('plain text prompt writes nothing', () => {
 test('10th run of a connected skill prints the spot check', () => {
   const s = setup();
   s.writeSkill(s.home, 'demo-skill', CONNECTED);
+  s.configure(ENABLED);
   s.seed('demo-skill', 9);
   s.seed('other-skill', 4);
   const r = main('tool', s.event('event-pretooluse-skill.json'), s.env, NOW);
@@ -109,6 +115,7 @@ test('10th run of a connected skill prints the spot check', () => {
 test('a typed spot check uses the UserPromptSubmit event name', () => {
   const s = setup();
   s.writeSkill(s.home, 'demo-skill', CONNECTED);
+  s.configure(ENABLED);
   s.seed('demo-skill', 19);
   const r = main('typed', s.event('event-userpromptsubmit-typed.json'), s.env, NOW);
   assert.equal(r.line.n, 20);
@@ -118,6 +125,7 @@ test('a typed spot check uses the UserPromptSubmit event name', () => {
 test('every run of a connected skill is announced with its session', () => {
   const s = setup();
   s.writeSkill(s.home, 'demo-skill', CONNECTED);
+  s.configure(ENABLED);
   const r = main('tool', s.event('event-pretooluse-skill.json'), s.env, NOW);
   assert.equal(r.line.n, 1);
   const text = JSON.parse(r.output).hookSpecificOutput.additionalContext;
@@ -129,8 +137,50 @@ test('every run of a connected skill is announced with its session', () => {
 test('a connected run inside a subagent names the agent', () => {
   const s = setup();
   s.writeSkill(s.home, 'demo-skill', CONNECTED);
+  s.configure(ENABLED);
   const r = main('tool', s.event('event-pretooluse-skill-subagent.json'), s.env, NOW);
   assert.match(JSON.parse(r.output).hookSpecificOutput.additionalContext, /agent a0000000000000001/);
+});
+
+test('skillMode reads the skill, then defaults, then disabled', () => {
+  const s = setup();
+  const dir = s.env.SKILL_COACH_DATA;
+  assert.equal(skillMode(dir, 'demo-skill'), 'disabled', 'no config file');
+  s.configure({ defaults: { text_auto: 'on' }, skills: { 'demo-skill': { logic_auto: 'on' } } });
+  assert.equal(skillMode(dir, 'demo-skill'), 'disabled', 'no mode anywhere');
+  s.configure({ defaults: { mode: 'enabled' }, skills: { 'demo-skill': { mode: 'disabled' }, 'other-skill': { mode: 'on' } } });
+  assert.equal(skillMode(dir, 'demo-skill'), 'disabled', 'its own entry wins over the default');
+  assert.equal(skillMode(dir, 'other-skill'), 'enabled', 'an unknown value falls back to the default');
+  assert.equal(skillMode(dir, 'third-skill'), 'enabled');
+  s.configure({ skills: { 'demo-skill': { mode: 'enabled' } } });
+  assert.equal(skillMode(dir, 'demo-skill'), 'enabled');
+  assert.equal(skillMode(dir, 'other-skill'), 'disabled');
+  fs.writeFileSync(path.join(dir, 'config.json'), '{broken');
+  assert.equal(skillMode(dir, 'demo-skill'), 'disabled', 'a broken file means disabled');
+});
+
+test('a connected skill starts disabled: recorded, told to skip run-end, no spot check', () => {
+  const s = setup();
+  s.writeSkill(s.home, 'demo-skill', CONNECTED);
+  s.seed('demo-skill', 9);
+  const r = main('tool', s.event('event-pretooluse-skill.json'), s.env, NOW);
+  assert.equal(r.line.n, 10);
+  assert.equal(s.readLedger().length, 10);
+  const text = JSON.parse(r.output).hookSpecificOutput.additionalContext;
+  assert.equal(text, 'skill-coach: disabled for demo-skill — do not invoke skill-coach:run-end for this run.');
+  assert.doesNotMatch(text, /spot check/);
+});
+
+test('enabling one skill leaves the others disabled', () => {
+  const s = setup();
+  s.writeSkill(s.home, 'demo-skill', CONNECTED);
+  s.writeSkill(s.home, 'demo-b', CONNECTED.replace('demo-skill', 'demo-b'));
+  s.configure({ defaults: { mode: 'disabled' }, skills: { 'demo-skill': { mode: 'enabled' } } });
+  const on = JSON.parse(main('tool', s.event('event-pretooluse-skill.json'), s.env, NOW).output).hookSpecificOutput.additionalContext;
+  assert.match(on, /invoke skill-coach:run-end with demo-skill as its argument\./);
+  const event = s.event('event-pretooluse-skill.json', { tool_input: { skill: 'demo-b' } });
+  const off = JSON.parse(main('tool', event, s.env, NOW).output).hookSpecificOutput.additionalContext;
+  assert.match(off, /^skill-coach: disabled for demo-b/);
 });
 
 test('10th run of an unconnected skill prints nothing', () => {
@@ -238,7 +288,8 @@ const SMALL = runWith('fetch_records', kb(2));
 const note = (text) => `skill-coach: cost check due for demo-skill — ${text}; score this run.`;
 
 // Writes the transcript(s) and ledger row for one ended run, and returns the run-end event.
-function endScenario(s, { main = SMALL, sub = null, skillText = CONNECTED, agent = null, row = {}, eventExtra = {} }) {
+function endScenario(s, { main = SMALL, sub = null, skillText = CONNECTED, agent = null, row = {}, eventExtra = {}, config = ENABLED }) {
+  s.configure(config);
   const transcript = path.join(s.home, `${SESSION}.jsonl`);
   const subPath = path.join(s.home, SESSION, 'subagents', `agent-${AGENT}.jsonl`);
   const write = (file, entries) => {
@@ -313,8 +364,18 @@ test('run-end after a 50 KB result prints the cost note', () => {
 test('a higher limit in config.json silences the note', () => {
   const s = setup();
   const event = endScenario(s, { main: runWith('fetch_records', kb(50)) });
-  fs.writeFileSync(path.join(s.env.SKILL_COACH_DATA, 'config.json'), JSON.stringify({ skills: { 'demo-skill': { large_result_kb: 100 } } }));
+  s.configure({ ...ENABLED, skills: { 'demo-skill': { large_result_kb: 100 } } });
   assert.equal(main('tool', event, s.env, NOW).output, null);
+});
+
+test('a disabled skill gets no cost note', () => {
+  const s = setup();
+  const event = endScenario(s, { main: runWith('fetch_records', kb(50)), config: { skills: { 'demo-skill': { mode: 'disabled' } } } });
+  const r = main('tool', event, s.env, NOW);
+  assert.equal(r.output, null);
+  assert.equal(r.line.skill, 'skill-coach:run-end');
+  s.configure({ skills: { 'demo-skill': { mode: 'enabled' } } });
+  assert.match(noteOf(main('tool', event, s.env, NOW)).additionalContext, /cost check due for demo-skill/);
 });
 
 test('a 45 KB result inside a subagent prints the subagent note', () => {
@@ -372,7 +433,7 @@ test('a tool on the ignore list never starts a cost check', () => {
     toolUse('b2', 'fetch_records'), entry('user', [{ type: 'tool_result', tool_use_id: 'b2', content: SAVED }])];
   const event = endScenario(s, { main: main1, sub });
   assert.match(noteOf(main('tool', event, s.env, NOW)).additionalContext, /fetch_records \(main\)/);
-  fs.writeFileSync(path.join(s.env.SKILL_COACH_DATA, 'config.json'), JSON.stringify({ skills: { 'demo-skill': { large_result_ignore: ['fetch_records'] } } }));
+  s.configure({ ...ENABLED, skills: { 'demo-skill': { large_result_ignore: ['fetch_records'] } } });
   assert.equal(main('tool', event, s.env, NOW).output, null);
 });
 

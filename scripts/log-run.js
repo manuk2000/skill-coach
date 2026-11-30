@@ -117,6 +117,13 @@ function largeResultIgnore(dir, skill) {
   return list ? list.filter((t) => typeof t === 'string' && t) : [];
 }
 
+// Whether skill-coach works on this skill: its own `mode`, else the default, else
+// "disabled". A disabled skill's runs are recorded but never scored, until the user
+// enables it.
+function skillMode(dir, skill) {
+  return setting(dir, skill, 'mode', (v) => v === 'enabled' || v === 'disabled') || 'disabled';
+}
+
 // The run that is ending: the newest run row of this session and agent (a row with no
 // agent when the event has none) that is not skill-coach's own and that `isWanted` accepts.
 function endedRun(ledgerPath, session, agent, isWanted = () => true) {
@@ -178,7 +185,7 @@ function runEndNote(event, ledger, dir, cwd, home) {
     const connected = (r) => isConnected(r.skill, r.cwd, home) || isConnected(r.skill, cwd, home);
     const row = (named && endedRun(ledger, event.session_id, event.agent_id, (r) => r.skill === named))
       || endedRun(ledger, event.session_id, event.agent_id, connected);
-    if (!row || !row.transcript) return null;
+    if (!row || !row.transcript || skillMode(dir, row.skill) !== 'enabled') return null;
     const lines = fs.readFileSync(row.transcript, 'utf8').split('\n');
     const facts = readRun(lines, row.skill, {
       readSubagent: subagentReader(row.transcript), ignoreTools: largeResultIgnore(dir, row.skill),
@@ -227,10 +234,16 @@ function main(mode, stdinText, env, now) {
 
     let output = null;
     if (isConnected(skill, cwd, home)) {
-      // Tells the chat which run this is, so run-end scores this session's run.
+      // Tells the chat which run this is, so run-end scores this session's run. A disabled
+      // skill's own text still says to call run-end, so the note tells the chat not to.
       const who = `session ${line.session}${line.agent ? `, agent ${line.agent}` : ''}`;
-      let note = `skill-coach: run ${n} of ${skill} recorded (${who}). At the end of this run, invoke skill-coach:run-end with ${skill} as its argument.`;
-      if (n % SPOT_CHECK_EVERY === 0) note += ` skill-coach: spot check due for ${skill} — score this run even if nothing went wrong.`;
+      let note;
+      if (skillMode(dir, skill) !== 'enabled') {
+        note = `skill-coach: disabled for ${skill} — do not invoke skill-coach:run-end for this run.`;
+      } else {
+        note = `skill-coach: run ${n} of ${skill} recorded (${who}). At the end of this run, invoke skill-coach:run-end with ${skill} as its argument.`;
+        if (n % SPOT_CHECK_EVERY === 0) note += ` skill-coach: spot check due for ${skill} — score this run even if nothing went wrong.`;
+      }
       output = JSON.stringify({
         hookSpecificOutput: {
           hookEventName: mode === 'typed' ? 'UserPromptSubmit' : 'PreToolUse',
@@ -259,5 +272,5 @@ if (require.main === module) {
 }
 
 module.exports = {
-  dataDir, skillFromEvent, frontmatter, isConnected, countRuns, largeResultKb, largeResultIgnore, endedRun, costNote, main,
+  dataDir, skillFromEvent, frontmatter, isConnected, countRuns, largeResultKb, largeResultIgnore, skillMode, endedRun, costNote, main,
 };

@@ -23,6 +23,12 @@ Follow these steps in order. Most runs stop at step 3, which costs nothing.
 - `hand_over` = the lines of the skill's `## Self-improvement` section after the line
   ending `not here.` (may be empty).
 
+Then read the skill's `mode` in `<data_dir>/config.json`: its own entry under `skills`
+first, else `defaults`; a missing file or value means `disabled`. Anything but
+`enabled` → stop here and print nothing, whatever called you (a correction, a request
+or `/skill-coach:analyze` included). A disabled skill is never scored or changed until
+the user runs `/skill-coach:enable`.
+
 ## 2. Find the run
 
 When the skill started, the hook added a note: *"skill-coach: run `<n>` of `<skill>`
@@ -76,7 +82,7 @@ Then skip, printing nothing, when:
 
 If `config.json` has no entry for the skill under `skills`, write one now with the
 Write or Edit tool: `"<skill>": { "logic_auto": "on" }`. Create the file with
-`{"defaults":{"text_auto":"on","logic_auto":"on","score_after_run":"on"},"skills":{}}`
+`{"defaults":{"mode":"disabled","text_auto":"on","logic_auto":"on","score_after_run":"on"},"skills":{}}`
 first if it does not exist.
 
 Add this line under the footer in step 7: *"Auto-improvement of logic is on for

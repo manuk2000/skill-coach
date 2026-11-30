@@ -200,7 +200,7 @@ does not exist. For every problem in `decision.problems`:
 `decision.ignore_tool` is set → in `<data_dir>/config.json`, add that tool name to the
 `large_result_ignore` list of the skill's entry under `skills` (create the list, or the
 entry, and keep its other keys; never list a name twice). Create the file as
-`{"defaults":{"text_auto":"on","logic_auto":"on","score_after_run":"on"},"skills":{}}`
+`{"defaults":{"mode":"disabled","text_auto":"on","logic_auto":"on","score_after_run":"on"},"skills":{}}`
 first if it does not exist. The hook reads this list: that tool's results no longer
 start a cost check for the skill.
 
