@@ -14,6 +14,27 @@
           { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/log-run.js\" typed" }
         ]
       }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/queue-runs.js\" stop" }
+        ]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "hooks": [
+          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/queue-runs.js\" subagent" }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/queue-runs.js\" session" }
+        ]
+      }
     ]
   }
 }

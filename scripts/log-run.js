@@ -4,19 +4,13 @@
 // Hook script: records one ledger line per skill run, at zero AI cost.
 //   node log-run.js tool    — PreToolUse on the Skill tool
 //   node log-run.js typed   — UserPromptSubmit (only prompts starting with "/")
-// It must never get in the way of a skill: it always exits 0, and prints only a short
-// note for a connected skill (which run this is, plus a spot check every 10th run).
-// When skill-coach:run-end starts it also reads the run that is ending (the skill named in
-// the call's args, else the newest connected run), and prints a cost note if that run (or
-// one of its subagents) received a very large tool result.
+// It must never get in the way of a skill: it always exits 0 and prints nothing. Scoring
+// happens later, in the background (queue-runs.js and bg-worker.js), never in the chat.
+// Inside skill-coach's own background process (SKILL_COACH_BG=1) it records nothing.
 
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { readRun, subagentReader } = require('./read-run.js');
-
-const SPOT_CHECK_EVERY = 10;
-const RUN_END = 'skill-coach:run-end';
 const DEFAULT_LARGE_RESULT_KB = 40;
 
 function dataDir(env) {
@@ -124,78 +118,6 @@ function skillMode(dir, skill) {
   return setting(dir, skill, 'mode', (v) => v === 'enabled' || v === 'disabled') || 'disabled';
 }
 
-// The run that is ending: the newest run row of this session and agent (a row with no
-// agent when the event has none) that is not skill-coach's own and that `isWanted` accepts.
-function endedRun(ledgerPath, session, agent, isWanted = () => true) {
-  if (!session) return null;
-  let text;
-  try {
-    text = fs.readFileSync(ledgerPath, 'utf8');
-  } catch {
-    return null;
-  }
-  const lines = text.split('\n');
-  for (let i = lines.length - 1; i >= 0; i--) {
-    if (!lines[i].includes(session)) continue;
-    let row;
-    try {
-      row = JSON.parse(lines[i]);
-    } catch {
-      continue;
-    }
-    if (!row || row.type !== 'run' || row.session !== session) continue;
-    if (agent ? row.agent !== agent : row.agent) continue;
-    if (typeof row.skill !== 'string' || row.skill.startsWith('skill-coach:')) continue;
-    if (!isWanted(row)) continue;
-    return row;
-  }
-  return null;
-}
-
-// One sentence when the run's biggest result is at or over the limit: the main run first
-// (its biggest result, or an over-limit error), then a subagent's biggest result.
-function costNote(skill, facts, limitKb) {
-  const head = `skill-coach: cost check due for ${skill} — `;
-  const tail = '; score this run.';
-  const results = facts.results || {};
-  const top = results.largest && results.largest[0];
-  if (top && top.kb >= limitKb) return `${head}largest result ${Math.round(top.kb)} KB from ${top.tool || 'a tool'} (main)${tail}`;
-  if (results.oversize_errors > 0) return `${head}a result was over the tool's size limit (main)${tail}`;
-  let big = null;
-  for (const sub of facts.subagents || []) {
-    if (sub.largest_kb >= limitKb && (!big || sub.largest_kb > big.largest_kb)) big = sub;
-  }
-  if (big) return `${head}largest result ${Math.round(big.largest_kb)} KB from ${big.largest_tool || 'a tool'} (subagent)${tail}`;
-  return null;
-}
-
-// The skill run-end was told it is ending: the first word of the Skill call's args.
-function namedSkill(event) {
-  const args = event.tool_input && event.tool_input.args;
-  const first = typeof args === 'string' ? args.trim().split(/\s+/)[0].replace(/^\//, '') : '';
-  return first || null;
-}
-
-// Reads the transcript of the run that run-end is about to score. Any trouble means no note.
-function runEndNote(event, ledger, dir, cwd, home) {
-  try {
-    // The skill named in the args first; else the newest connected run, passing over newer
-    // rows of unconnected skills (a helper the run called).
-    const named = namedSkill(event);
-    const connected = (r) => isConnected(r.skill, r.cwd, home) || isConnected(r.skill, cwd, home);
-    const row = (named && endedRun(ledger, event.session_id, event.agent_id, (r) => r.skill === named))
-      || endedRun(ledger, event.session_id, event.agent_id, connected);
-    if (!row || !row.transcript || skillMode(dir, row.skill) !== 'enabled') return null;
-    const lines = fs.readFileSync(row.transcript, 'utf8').split('\n');
-    const facts = readRun(lines, row.skill, {
-      readSubagent: subagentReader(row.transcript), ignoreTools: largeResultIgnore(dir, row.skill),
-    });
-    return facts.found ? costNote(row.skill, facts, largeResultKb(dir, row.skill)) : null;
-  } catch {
-    return null;
-  }
-}
-
 function transcriptFor(event) {
   const t = event.transcript_path || null;
   if (t && event.agent_id && event.session_id) {
@@ -206,6 +128,7 @@ function transcriptFor(event) {
 
 function main(mode, stdinText, env, now) {
   const nothing = { line: null, output: null };
+  if (env.SKILL_COACH_BG === '1') return nothing;
   try {
     const event = JSON.parse(stdinText);
     if (!event || typeof event !== 'object' || Array.isArray(event)) return nothing;
@@ -228,32 +151,12 @@ function main(mode, stdinText, env, now) {
       n,
     };
     if (event.agent_id) line.agent = event.agent_id;
+    if (mode === 'tool' && typeof event.tool_use_id === 'string' && event.tool_use_id) line.tool_use_id = event.tool_use_id;
 
     fs.mkdirSync(dir, { recursive: true });
     fs.appendFileSync(ledger, JSON.stringify(line) + '\n');
 
-    let output = null;
-    if (isConnected(skill, cwd, home)) {
-      // Tells the chat which run this is, so run-end scores this session's run. A disabled
-      // skill's own text still says to call run-end, so the note tells the chat not to.
-      const who = `session ${line.session}${line.agent ? `, agent ${line.agent}` : ''}`;
-      let note;
-      if (skillMode(dir, skill) !== 'enabled') {
-        note = `skill-coach: disabled for ${skill} — do not invoke skill-coach:run-end for this run.`;
-      } else {
-        note = `skill-coach: run ${n} of ${skill} recorded (${who}). At the end of this run, invoke skill-coach:run-end with ${skill} as its argument.`;
-        if (n % SPOT_CHECK_EVERY === 0) note += ` skill-coach: spot check due for ${skill} — score this run even if nothing went wrong.`;
-      }
-      output = JSON.stringify({
-        hookSpecificOutput: {
-          hookEventName: mode === 'typed' ? 'UserPromptSubmit' : 'PreToolUse',
-          additionalContext: note,
-        },
-      });
-    } else if (mode === 'tool' && skill === RUN_END) {
-      const note = runEndNote(event, ledger, dir, cwd, home);
-      if (note) output = JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: note } });
-    }
+    const output = null;
     return { line, output };
   } catch {
     return nothing;
@@ -272,5 +175,5 @@ if (require.main === module) {
 }
 
 module.exports = {
-  dataDir, skillFromEvent, frontmatter, isConnected, countRuns, largeResultKb, largeResultIgnore, skillMode, endedRun, costNote, main,
+  dataDir, skillFromEvent, frontmatter, isConnected, countRuns, setting, largeResultKb, largeResultIgnore, skillMode, transcriptFor, main,
 };

@@ -118,6 +118,39 @@ function startsRun(entry, skill) {
   return false;
 }
 
+// The Skill call's tool_use id, or null for a typed start.
+function startId(entry, skill) {
+  const c = entry.message && entry.message.content;
+  if (entry.type !== 'assistant' || !Array.isArray(c)) return null;
+  const call = c.find((x) => x && x.type === 'tool_use' && x.name === 'Skill' && x.input && x.input.skill === skill);
+  return call ? call.id || null : null;
+}
+
+// Which start of the skill this run is. A background job can run after the skill ran
+// again, so "the last start" is only the fallback: options.startId (the Skill call's
+// tool_use id, kept in the ledger line) wins, then options.startTime (the ledger time:
+// the latest start at or before it, with a little slack for the hook's own delay).
+const START_SLACK_MS = 5000;
+function pickStart(entries, skill, options) {
+  const starts = [];
+  entries.forEach((e, i) => { if (startsRun(e, skill)) starts.push(i); });
+  if (starts.length === 0) return -1;
+  if (options.startId) {
+    const hit = starts.find((i) => startId(entries[i], skill) === options.startId);
+    if (hit !== undefined) return hit;
+  }
+  const at = options.startTime ? Date.parse(options.startTime) : NaN;
+  if (Number.isFinite(at)) {
+    let best = -1;
+    for (const i of starts) {
+      const t = Date.parse(entries[i].timestamp || '');
+      if (Number.isFinite(t) && t <= at + START_SLACK_MS) best = i;
+    }
+    if (best >= 0) return best;
+  }
+  return starts[starts.length - 1];
+}
+
 function isCoachCall(entry) {
   const c = entry.message && entry.message.content;
   return entry.type === 'assistant' && Array.isArray(c) && c.some((x) => x && x.type === 'tool_use'
@@ -251,8 +284,7 @@ function readRun(lines, skill, options = {}) {
   const entries = parseEntries(lines);
   const ignored = new Set(Array.isArray(options.ignoreTools) ? options.ignoreTools : []);
 
-  let start = -1;
-  entries.forEach((e, i) => { if (startsRun(e, skill)) start = i; });
+  const start = pickStart(entries, skill, options);
   const facts = emptyFacts(skill);
   if (start < 0) return facts;
 
@@ -349,6 +381,14 @@ function readRun(lines, skill, options = {}) {
 
     const text = genuineUserText(e);
     if (text === null) continue;
+    // A run that asked the user something in plain text goes on after the answer; the
+    // answer is not a correction.
+    const asked = marker < 0 && sawAssistantText && /\?\s*$/.test(turnTexts.join('\n').trim());
+    if (asked) {
+      facts.user_messages.push({ text: clip(text, 500), likely_correction: false, answer_to_question: true });
+      turnTexts = [];
+      continue;
+    }
     facts.user_messages.push({ text: clip(text, 500), likely_correction: isLikelyCorrection(text) });
     if (marker < 0 && sawAssistantText) {
       // No end-of-run call recorded: the user's first reply after an answer ends the run.
@@ -402,6 +442,8 @@ function main(argv, env = process.env) {
   };
   const transcript = arg('--transcript');
   const skill = arg('--skill');
+  const startIdArg = arg('--start-id');
+  const startTimeArg = arg('--start-time');
   if (!transcript || !skill) {
     process.stdout.write(JSON.stringify({ error: 'usage: read-run.js --transcript <path> --skill <name>' }) + '\n');
     return 1;
@@ -417,10 +459,12 @@ function main(argv, env = process.env) {
   // them. Required here, not at the top, because log-run.js requires this file.
   const { dataDir, largeResultIgnore } = require('./log-run.js');
   const ignoreTools = largeResultIgnore(dataDir(env), skill);
-  process.stdout.write(JSON.stringify(readRun(raw.split('\n'), skill, { readSubagent: subagentReader(transcript), ignoreTools })) + '\n');
+  process.stdout.write(JSON.stringify(readRun(raw.split('\n'), skill, {
+    readSubagent: subagentReader(transcript), ignoreTools, startId: startIdArg, startTime: startTimeArg,
+  })) + '\n');
   return 0;
 }
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));
 
-module.exports = { readRun, isLikelyCorrection, resultKb, subagentReader };
+module.exports = { readRun, isLikelyCorrection, resultKb, subagentReader, parseEntries, genuineUserText };

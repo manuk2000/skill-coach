@@ -581,3 +581,43 @@ test('CLI leaves out the tools the config ignores for the skill', () => {
   assert.equal(r.status, 0);
   assert.deepEqual(JSON.parse(r.stdout).results.largest[0], { tool: 'Bash', kb: 2 });
 });
+
+// v0.4.0: a background job reads one exact run, and a question mid-run does not end it.
+const skillCall = (ts, id) => JSON.stringify({ type: 'assistant', timestamp: ts, message: { content: [{ type: 'tool_use', id, name: 'Skill', input: { skill: 'demo-skill' } }] } });
+const twoRuns = [
+  skillCall('2026-11-01T10:00:00.000Z', 'call-a'),
+  assistantText('2026-11-01T10:00:05.000Z', 'first answer'),
+  userLine('2026-11-01T10:01:00.000Z', 'no, use the other folder'),
+  skillCall('2026-11-01T10:05:00.000Z', 'call-b'),
+  assistantText('2026-11-01T10:05:05.000Z', 'second answer'),
+];
+
+test('startId picks that exact run, not the last one', () => {
+  const r = readRun(twoRuns, 'demo-skill', { startId: 'call-a' });
+  assert.equal(r.start_time, '2026-11-01T10:00:00.000Z');
+  assert.equal(r.user_messages[0].likely_correction, true);
+});
+
+test('startTime picks the latest start at or before it', () => {
+  assert.equal(readRun(twoRuns, 'demo-skill', { startTime: '2026-11-01T10:00:01.000Z' }).start_time, '2026-11-01T10:00:00.000Z');
+  assert.equal(readRun(twoRuns, 'demo-skill', { startTime: '2026-11-01T10:05:01.000Z' }).start_time, '2026-11-01T10:05:00.000Z');
+});
+
+test('an unknown startId falls back to the last run', () => {
+  assert.equal(readRun(twoRuns, 'demo-skill', { startId: 'nope' }).start_time, '2026-11-01T10:05:00.000Z');
+});
+
+test('a question in plain text does not end the run, and its answer is no correction', () => {
+  const r = readRun([
+    skillCall('t1', 'c1'),
+    assistantText('t2', 'Which folder should I use?'),
+    userLine('t3', 'no, the archive one'),
+    JSON.stringify({ type: 'assistant', timestamp: 't4', message: { content: [{ type: 'tool_use', id: 'c2', name: 'Read', input: {} }] } }),
+    userLine('t5', [{ type: 'tool_result', tool_use_id: 'c2', content: 'ok' }]),
+    assistantText('t6', 'Done with the archive folder.'),
+    userLine('t7', "that's wrong"),
+  ], 'demo-skill');
+  assert.equal(r.tool_calls, 2);
+  assert.deepEqual(r.user_messages.map((m) => [m.likely_correction, !!m.answer_to_question]), [[false, true], [true, false]]);
+  assert.equal(r.end_time, 't7');
+});
