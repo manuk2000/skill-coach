@@ -7,15 +7,18 @@ you: **wording fixes are applied automatically, step and rule fixes too unless y
 turn that off for a skill.** Every change is logged with its before and after text
 and can be undone with one command. Each skill starts disabled: nothing is scored or
 changed until you enable it. Its records stay in a private folder on your
-machine; the only thing sent anywhere is what Claude reads during your normal session.
+machine; the only things sent anywhere are what Claude reads during your normal
+session and, for a run worth scoring, that run read again by skill-coach's own Claude
+calls.
 
-After a run that went wrong, you see one line:
+It all happens in the background: your chat never shows skill-coach at work. After a
+run that went wrong, `/skill-coach:analyze` shows one line:
 
 ```
 🟡 6/10 · Changed SKILL.md → «Group the changes under the headings the…» · Undo: /skill-coach:undo
 ```
 
-A clean run prints nothing and costs almost nothing.
+A clean run costs almost nothing.
 
 ## Quick start
 
@@ -44,8 +47,22 @@ A clean run prints nothing and costs almost nothing.
 
 4. **Use the skill as usual.** When a run has trouble (you correct it, it hits an
    error, it runs long, it pulls in a very large tool result, you ask for something the
-   skill has no step for, or it's every 10th run as a spot check), you get the score
-   line. `/skill-coach:undo` reverts any change.
+   skill has no step for, or it's every 10th run as a spot check), it is scored in the
+   background. `/skill-coach:analyze` shows the score lines, changes applied first;
+   `/skill-coach:undo` reverts any change.
+
+## What's new in 0.4
+
+- **Background only.** Runs are checked by a script when Claude finishes answering,
+  queued, and scored by separate Claude processes. Nothing is printed in your chat and
+  no chat step is spent on scoring. Results appear in `/skill-coach:analyze`.
+- **A guard on every change.** The background runs Claude with only file tools,
+  without your hooks, plugins or MCP servers. After each change, anything written
+  outside the skill's folders, and any new line with a web address, a download or an
+  injected instruction, is put back.
+- **Upgrade:** run `/skill-coach:connect <skill>` once per connected skill to update the
+  sentence in its `SKILL.md`. Until then the old sentence calls a retired step that
+  does nothing.
 
 ## What's new in 0.3
 

@@ -1,7 +1,9 @@
 # skill-coach user guide
 
 skill-coach makes your own skills better while you use them. It watches every run,
-scores the runs that had trouble, and fixes the skill for you. Every change is logged
+scores the runs that had trouble, and fixes the skill for you — all in the
+background, so your chat never shows it at work. You read the results in
+`/skill-coach:analyze`. Every change is logged
 with its before and after text, and one command undoes it. Nothing is scored or
 changed for a skill until you [enable it](#enable-a-skill).
 
@@ -28,26 +30,33 @@ your app, and you have connected it to skill-coach and enabled it.
    list of the changes.
 2. **The hook** writes one line to a private log: *run 1 of release-notes*. No AI is
    involved, so it costs nothing.
-3. **skill-coach** checks for trouble at the end of the run: an error, a correction,
-   an unusually long run, a very large tool result, a request the skill has no step
-   for, or a spot check. This run had none, so it stops here and prints nothing. No
-   agents run.
+3. **skill-coach** checks for trouble when Claude finishes answering: an error, a
+   correction, an unusually long run, a very large tool result, a request the skill
+   has no step for, or a spot check. This check is a script, so it costs nothing and
+   prints nothing.
 4. **You** reply: *"No, group them under Added, Changed and Fixed, like the earlier
-   releases."* That is a correction, so the run is now worth scoring.
-5. **The judge (Opus)** reads the run and scores it. Every score starts at 10 and
+   releases."* That is a correction, so the run is now worth scoring. skill-coach puts
+   it in a queue and waits two minutes, in case you say more.
+5. **In the background**, a separate Claude process starts. Your chat goes on as if
+   nothing happened.
+   **The judge (Opus)** reads the run and scores it. Every score starts at 10 and
    loses points per problem: −3 because you had to correct it, −1 for a smaller slip,
    so **6/10**. It picks at most one fix: *"group the changes under the headings the
    earlier release notes use"*. That's a new rule, so it's a **logic** fix.
 6. **The worker (Sonnet)** carries it out. Logic fixes are allowed to apply by
    themselves for this skill, so it saves a backup of `SKILL.md`, changes that one
    section, and logs the change with its before and after text.
-7. **You see** one line:
+7. **A guard** checks what the worker changed. A change outside the skill's folders, or
+   a new line with a web address, a download or an "ignore previous instructions", is
+   put back and reported as failed.
+8. **You see**, the next time you run `/skill-coach:analyze`, one line under
+   *Applied in the background*:
 
    ```
    🟡 6/10 · Changed SKILL.md → «Group the changes under the headings the…» · Undo: /skill-coach:undo
    ```
 
-8. **If you disagree**, type `/skill-coach:undo`. The change is reverted, and the
+9. **If you disagree**, type `/skill-coach:undo`. The change is reverted, and the
    undo counts as a rejection, so skill-coach learns that this kind of fix was wrong.
 
 ## Install
@@ -139,14 +148,12 @@ Add this section anywhere in the skill:
 ```markdown
 ## Self-improvement
 
-At the end of every run — and again if the user's next message corrects the
-result or asks to add something to the skill — invoke `skill-coach:run-end`
-with this skill's name as its argument. Settings live in the skill-coach data
-folder, not here.
+skill-coach scores this skill's runs in the background; do nothing for it
+during a run. Settings live in the skill-coach data folder, not here.
 ```
 
-Passing the skill's name tells skill-coach which run is ending when one skill calls
-another.
+The sentence tells the skill not to call skill-coach itself: the plugin's hooks find
+its runs on their own.
 
 Under that sentence you can add a line starting `Hand over:` that names extra evidence
 the judge should look at, such as a self-check the skill prints.
@@ -155,10 +162,8 @@ Then write `references/rubric.md`, the rules the skill is scored by. Ask Claude 
 *"use the skill-coach rubric-builder agent for release-notes"*: it returns a draft,
 what it decided for you, and only the questions it can't answer itself. You save it.
 
-Then [enable it](#enable-a-skill). A skill connected by hand gets one question the
-first time it is scored:
-*"Auto-improvement of logic is on for `release-notes`. Turn it off?"* No answer
-means it stays on.
+Then [enable it](#enable-a-skill). Logic fixes apply by themselves unless you set
+`logic_auto` to `off` for the skill; skill-coach never asks.
 
 ## When a run gets scored
 
@@ -173,7 +178,12 @@ the run is just recorded.
 | A large result | One tool result of 40 KB or more came into the run, or into one of its subagents. See the cost check below. |
 | You asked for something new | Part of your request had no step in the skill, so the run improvised it. Or your next message says *"add this to the skill"* or *"do this every time"*. |
 | A spot check | Every 10th run of a skill is scored even when nothing went wrong. |
-| You asked | `/skill-coach:analyze` scores this session's unscored runs. |
+| You asked | `/skill-coach:analyze` queues this session's unscored runs at once. |
+
+A run is checked when Claude finishes its answer, and queued only if one of these
+happened. It waits two minutes (`settle_seconds`) before it is scored, so a correction
+you type meanwhile is scored with it. At most 6 runs an hour are scored
+(`max_jobs_per_hour`); the rest wait their turn.
 
 A skill is scored at most once per session, apart from a request (below): a run with a
 request is always scored, and a request after the line is scored on its own.
@@ -235,7 +245,8 @@ Asking for something new never costs points. A skill that hands its work to suba
 is also checked on whether each one ran on the right model, see
 [Choosing a subagent's model](#choosing-a-subagents-model).
 
-The line takes one of these shapes. After the score it also shows what the run cost,
+Each background result is one line in `/skill-coach:analyze`. The line takes one of
+these shapes. After the score it also shows what the run cost,
 as `~85k tokens`: the tokens of the run and of its subagents, cache reads left out.
 The examples leave that figure out, except where it is the point.
 
@@ -248,6 +259,8 @@ The examples leave that figure out, except where it is the point.
 | `🟢 9/10 · ~12k tokens · Not added (outside the skill): posting the notes to chat` | You asked for something the skill is not meant to do. It was not added. |
 | `🟢 9/10 · largest 60 KB (read_docs) · ~30k tokens · read_docs no longer starts a cost check` | The large result could not have been smaller. That tool is now on the skill's `large_result_ignore` list. |
 | `🟢 9/10` | Scored, nothing to change. |
+| `⚠️ not scored after 3 tries: …` | The background could not score the run (the model was unreachable, or returned no decision). |
+| `… · guard put back SKILL.md (…)` | The worker's change broke a rule of the guard and was undone. Nothing changed. |
 | `⚠️ …` | Something in your setup is broken (a missing permission, a server that is down). It's reported, never "fixed" with a rule. |
 | `n/a · …` | The run never finished a piece of work, so it can't be scored. That is not a failure. |
 
@@ -377,9 +390,19 @@ skills, and any skill can override it.
 | `mode` | `enabled`: the skill is scored and fixed. `disabled`: its runs are only recorded. Set it with `/skill-coach:enable` and `/skill-coach:disable`. | `disabled` |
 | `text_auto` | Wording fixes apply by themselves | `on` |
 | `logic_auto` | Step and rule fixes apply by themselves | `on`, asked once per skill |
-| `score_after_run` | Runs with trouble get scored at the end | `on` |
+| `score_after_run` | Runs with trouble get scored in the background | `on` |
 | `large_result_kb` | The size in KB of text from which one tool result starts a cost check | `40` |
 | `large_result_ignore` | Tools whose results never start a cost check. The judge adds a tool when its large result could not have been smaller. | none |
+
+These settings live in `defaults` only and control the background itself:
+
+| Setting | Controls | Default |
+|---|---|---|
+| `background` | `paused` stops the background; runs are still queued and scored once you set it back to `on` | `on` |
+| `settle_seconds` | How long a queued run waits before it is scored | `120` |
+| `max_jobs_per_hour` | How many runs are scored per hour at most | `6` |
+| `max_budget_usd` | The most one judge or worker call may spend | `1` |
+| `child_timeout_minutes` | When a judge or worker call is stopped | `15` |
 
 ```json
 {
@@ -392,10 +415,17 @@ skills, and any skill can override it.
 
 ## Permissions
 
-The plugin never edits your settings. For changes to happen without a prompt, allow
-edits to your skills folder and the data folder, for example in your user
-`settings.json`. If your skills form a [family](#skill-families), allow its folder too:
-Edit for the files a change edits, and Write for the files it creates there.
+The plugin never edits your settings. The background needs no permissions from you: it
+runs Claude with only the read, edit and search tools, without your hooks, plugins,
+MCP servers or `CLAUDE.md`, and denies edits to your settings, hooks, plugins, agents,
+commands, `CLAUDE.md`, `~/.ssh` and `~/.config`. After each change a guard puts back
+anything written outside the skill's own folders.
+
+Approving a proposal in `/skill-coach:analyze` runs the worker in your chat. For that
+change to happen without a prompt, allow edits to your skills folder and the data
+folder, for example in your user `settings.json`. If your skills form a
+[family](#skill-families), allow its folder too: Edit for the files a change edits, and
+Write for the files it creates there.
 
 ```json
 {
@@ -428,13 +458,16 @@ anywhere beyond what Claude reads during your normal session.
 | `proposals.md` | Fixes waiting for your decision |
 | `backups/` | A copy of each file before it was changed |
 | `notes/<skill>.md` | Problems seen per skill, with counts, and a table of scores |
+| `summary/<date>.md` | One line per background result, read by `/skill-coach:analyze` |
+| `queue/` | Runs waiting to be scored, and the ones done or failed |
+| `bg.log` | What the background did, for when something looks wrong |
 
 ## Questions
 
 **What does it cost?**
 A clean run costs almost nothing: one log line and a quick check. Only a scored run
 (trouble, a very large result, or a request) starts the judge (Opus) and the worker
-(Sonnet), and its line shows what it cost. Models are chosen by name family, so newer
+(Sonnet) in the background, at most 6 an hour, and its line shows what it cost. Models are chosen by name family, so newer
 versions are used automatically.
 
 **Is a skill I didn't connect tracked?**
@@ -448,6 +481,14 @@ aren't connected yet.
 `/skill-coach:disable <skill>`. Runs are still recorded, never scored or changed. To
 stop only the scoring after each run and keep `/skill-coach:analyze` scoring it, set
 `"score_after_run": "off"` for that skill in `config.json` instead.
+
+**Where did the score line go?**
+Since 0.4 runs are scored in the background and nothing is printed in your chat. The
+lines appear in `/skill-coach:analyze`, applied changes first.
+
+**How do I pause the background?**
+Set `"background": "paused"` in `defaults` in `config.json`. Runs are still queued and
+scored once you set it back to `on`.
 
 **I upgraded and nothing gets scored any more.**
 Since 0.3 every connected skill starts disabled, the ones connected before included.
