@@ -35,7 +35,7 @@ test('a plain skill gets the frontmatter block and an appended section', () => {
   assert.equal(plan.sectionMode, 'append');
   const after = applyAll(PLAIN, plan);
   assert.match(frontmatterOf(after), /\nskill-coach:\n {2}rubric: references\/rubric\.md$/);
-  assert.match(after, /\n## Self-improvement\n\nAt the end of every run[\s\S]*skill-coach:run-end[\s\S]*Hand over: the self-check line\.\n$/);
+  assert.match(after, /\n## Self-improvement\n\nskill-coach scores this skill's runs in the background[\s\S]*not here\.\n\nHand over: the self-check line\.\n$/);
   assert.ok(after.includes('## Usage\n\nRun it.\n\n## Self-improvement'));
 });
 
@@ -77,7 +77,7 @@ test('a file without frontmatter is refused', () => {
 test('a repeated last line still gives a unique anchor', () => {
   const text = `${PLAIN}\nDone.\n\n## Again\n\nDone.\n`;
   const after = applyAll(text, planConnect(text, {}));
-  assert.ok(after.trimEnd().endsWith('Settings live in the skill-coach data\nfolder, not here.'));
+  assert.ok(after.trimEnd().endsWith('Settings live in the skill-coach data folder, not here.'));
   assert.equal(after.split('Done.').length - 1, 2);
 });
 
@@ -195,6 +195,11 @@ test('CLI prints a plan for a skill', () => {
 });
 
 const NEW_POINTER = [
+  "skill-coach scores this skill's runs in the background; do nothing for it",
+  'during a run. Settings live in the skill-coach data folder, not here.',
+].join('\n');
+// The pointer of v0.3, when a chat skill (run-end) scored each run.
+const V03_POINTER = [
   "At the end of every run — and again if the user's next message corrects the",
   'result or asks to add something to the skill — invoke `skill-coach:run-end`',
   "with this skill's name as its argument. Settings live in the skill-coach data",
@@ -216,10 +221,18 @@ const HAND_OVER = 'Hand over: the `date +%Y` line and the $HOME check.';
 const OLD_CONNECTED = PLAIN.replace('---\n\n# Demo', 'skill-coach:\n  rubric: RUBRIC.md\n---\n\n# Demo')
   + `\n## Self-improvement\n\n${OLD_POINTER}\n\n${HAND_OVER}\n\n## Later\n\nKeep me.\n`;
 
-test('the pointer names corrections and requests, and passes the skill name', () => {
+test('the pointer says the runs are scored in the background', () => {
   const after = applyAll(PLAIN, planConnect(PLAIN, {}));
   assert.ok(after.includes(`## Self-improvement\n\n${NEW_POINTER}\n`), 'the section holds the new sentence verbatim');
-  assert.ok(!after.includes('result — invoke'), 'the old wording is gone');
+  assert.ok(!after.includes('run-end'), 'no chat step is named');
+});
+
+test('the v0.3 pointer is upgraded and the hand-over kept', () => {
+  const text = OLD_CONNECTED.replace(OLD_POINTER, V03_POINTER);
+  const plan = planConnect(text, {});
+  assert.equal(plan.state, 'upgrade');
+  assert.deepEqual(plan.edits, [{ old_string: V03_POINTER, new_string: NEW_POINTER }]);
+  assert.ok(applyAll(text, plan).includes(`${NEW_POINTER}\n\n${HAND_OVER}\n`));
 });
 
 test('a pointer that passes no skill name is upgraded', () => {

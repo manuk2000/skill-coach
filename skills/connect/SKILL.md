@@ -160,11 +160,11 @@ No yes → stop.
 Run `<plan>` once more with the same `--cwd` and `--root` (and `--shared`). Both `state: "connected"`
 and `hookConnected: true` are required. If either is missing, say the skill did not
 connect and point to `/skill-coach:undo <change id>`. Otherwise read the skill's `mode`
-(as run-end reads it: its own entry, else `defaults`, else `disabled`) and say in one
+(its own entry in `config.json`, else `defaults`, else `disabled`) and say in one
 line:
 
 - `enabled` → *"Connected `<skill>`. Every run is recorded; a run with trouble is
-  scored. Undo with `/skill-coach:undo <change id>`."*
+  scored in the background, with results in `/skill-coach:analyze`. Undo with `/skill-coach:undo <change id>`."*
 - otherwise → *"Connected `<skill>`, disabled for now: its runs are recorded, never
   scored or changed. Turn it on with `/skill-coach:enable <skill>`. Undo with
   `/skill-coach:undo <change id>`."* Never offer to enable it: that is the user's call.
@@ -177,8 +177,8 @@ and 3 are skipped.
 1. Run `<plan>` again with the same `--cwd`/`--root` plus `--shared '<folder>'` when the
    user chose a family. `state: "connected"` → nothing to change; say so and stop.
 2. `state: "upgrade"` → say in one line what changes, naming only what is true: *"The
-   sentence that tells `<skill>` to call skill-coach now also covers corrections and
-   requests to add something, and passes the skill's name"* and/or *"`<skill>` joins
+   sentence about skill-coach in `<skill>` now says its runs are scored in the
+   background, so the skill does nothing for it during a run"* and/or *"`<skill>` joins
    the family `<folder>`"*. Show every
    edit in `edits` exactly as before → after (the `shared:` line in the frontmatter comes
    first, then the pointer sentence). Ask *"Make these <1 or 2> changes to `<skill>`'s

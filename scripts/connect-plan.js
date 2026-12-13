@@ -15,12 +15,10 @@ const { sharedOf, folder } = require('./family.js');
 
 const DEFAULT_RUBRIC = 'references/rubric.md';
 const POINTER = [
-  "At the end of every run — and again if the user's next message corrects the",
-  'result or asks to add something to the skill — invoke `skill-coach:run-end`',
-  "with this skill's name as its argument. Settings live in the skill-coach data",
-  'folder, not here.',
+  "skill-coach scores this skill's runs in the background; do nothing for it",
+  'during a run. Settings live in the skill-coach data folder, not here.',
 ];
-// Every pointer sentence ends with this line; run-end reads the hand-over after it.
+// Every pointer sentence ends with this line; the background reads the hand-over after it.
 const POINTER_END = 'not here.';
 // "## Self-improvement", optionally with a note in brackets — never "… wiring" or "-loop".
 const HEADING = /^##\s+Self-improvement\s*(\([^)]*\))?\s*$/i;
@@ -79,7 +77,8 @@ function pointerSpan(lines) {
 }
 
 // The edit that replaces an out-of-date pointer sentence; null when it is current or not ours to guess.
-// A section that never mentions run-end was written by hand, so its sentence is left alone.
+// Only a pointer of an older version (it names skill-coach:run-end) is rewritten: a
+// section that never mentions run-end was written by hand, so its sentence is left alone.
 function pointerEdit(text, lines, eol) {
   const span = pointerSpan(lines);
   if (!span) return null;
