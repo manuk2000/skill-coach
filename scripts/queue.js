@@ -160,20 +160,26 @@ function alive(pid) {
   }
 }
 
-// A lock file holding the owner's pid. A lock whose owner is gone is taken over.
-// Returns a release function, or null when another live process holds it.
-function lock(dir, name) {
+// A lock file holds its owner: a pid, or `until:<ms>` for a hold taken from the chat,
+// which has no process of its own. A lock whose owner is gone or expired is taken over.
+function owned(content, now = Date.now()) {
+  const m = /^until:(\d+)$/.exec(content);
+  return m ? Number(m[1]) > now : alive(Number(content));
+}
+
+// Returns a release function, or null when another live owner holds it.
+function lock(dir, name, owner = String(process.pid)) {
   ensure(dir);
   const file = path.join(dir, 'locks', `${name}.lock`);
   for (let i = 0; i < 2; i++) {
     try {
-      fs.writeFileSync(file, String(process.pid), { flag: 'wx' });
-      return () => { try { if (fs.readFileSync(file, 'utf8') === String(process.pid)) fs.rmSync(file); } catch { /* gone */ } };
+      fs.writeFileSync(file, owner, { flag: 'wx' });
+      return () => { try { if (fs.readFileSync(file, 'utf8') === owner) fs.rmSync(file); } catch { /* gone */ } };
     } catch (err) {
       if (err.code !== 'EEXIST') return null;
-      let owner = NaN;
-      try { owner = Number(fs.readFileSync(file, 'utf8')); } catch { /* removed meanwhile */ }
-      if (alive(owner)) return null;
+      let content = '';
+      try { content = fs.readFileSync(file, 'utf8'); } catch { /* removed meanwhile */ }
+      if (owned(content)) return null;
       fs.rmSync(file, { force: true });
     }
   }
@@ -182,10 +188,23 @@ function lock(dir, name) {
 
 function held(dir, name) {
   try {
-    return alive(Number(fs.readFileSync(path.join(dir, 'locks', `${name}.lock`), 'utf8')));
+    return owned(fs.readFileSync(path.join(dir, 'locks', `${name}.lock`), 'utf8'));
   } catch {
     return false;
   }
+}
+
+// The chat's hold on a lock (analyze while it approves or rejects): it expires by itself.
+function hold(dir, name, minutes = 15) {
+  return lock(dir, name, `until:${Date.now() + minutes * 60 * 1000}`) !== null;
+}
+
+// Ends the chat's hold; a process's lock is never removed here.
+function unhold(dir, name) {
+  const file = path.join(dir, 'locks', `${name}.lock`);
+  try {
+    if (/^until:/.test(fs.readFileSync(file, 'utf8'))) fs.rmSync(file);
+  } catch { /* none */ }
 }
 
 // Jobs that ran a model since `since` (skipped jobs cost nothing), for the hourly cap.
@@ -195,6 +214,24 @@ function finishedSince(dir, since) {
 }
 
 module.exports = {
-  ensure, jobKey, enqueue, reserve, known, list, ready, claim, finish, retry, reclaim, lock, held, alive, finishedSince,
+  ensure, jobKey, enqueue, reserve, known, list, ready, claim, finish, retry, reclaim, lock, held, hold, unhold, alive, finishedSince,
   MAX_ATTEMPTS, STALE_RUNNING_MS,
 };
+
+// CLI for the analyze skill: `hold data [--minutes N]` prints {"held":true|false};
+// `release data` ends the hold.
+if (require.main === module) {
+  const { dataDir } = require('./log-run.js');
+  const [cmd, name] = process.argv.slice(2);
+  const dir = dataDir(process.env);
+  const i = process.argv.indexOf('--minutes');
+  if (cmd === 'hold' && name) {
+    process.stdout.write(`${JSON.stringify({ held: hold(dir, name, i > 0 ? Number(process.argv[i + 1]) || 15 : 15) })}\n`);
+  } else if (cmd === 'release' && name) {
+    unhold(dir, name);
+    process.stdout.write('{"released":true}\n');
+  } else {
+    process.stderr.write('usage: queue.js hold|release <lock> [--minutes N]\n');
+    process.exitCode = 2;
+  }
+}

@@ -78,6 +78,7 @@ test('already scored in this session: skipped, a correction replaces, a request 
   const r = triage(facts({ tool_calls: 30, user_messages: [{ text: 'do this every time', likely_correction: false }] }), row(), dir);
   assert.deepEqual([r.reason, r.request_seen, r.replaces], ['trouble', true, null]);
   assert.equal(triage(facts({ tool_calls: 30 }), row({ session: 'ffffffff-other' }), dir).reason, 'trouble', 'another session is not this one');
+  assert.equal(triage(facts(), row(), dir, { analyze: true }).skip, 'already scored in this session', 'analyze never scores twice');
 });
 
 test('scoredInSession reads the session column and a missing fix as none', () => {

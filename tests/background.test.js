@@ -358,3 +358,20 @@ test('drain: a correction that came while the job waited is scored as the correc
   assert.equal(summary.since(w.data, null)[0].reason, 'correction');
   assert.equal(queueRuns.main('stop', w.stop, w.env).queued, 0, 'no second job for the correction');
 });
+
+test('the chat holds the data lock until it releases it or the hold expires', () => {
+  const dir = tmp('sc-h-');
+  const cli = (...a) => spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'queue.js'), ...a], { env: { ...process.env, SKILL_COACH_DATA: dir }, encoding: 'utf8' });
+  assert.deepEqual(JSON.parse(cli('hold', 'data').stdout), { held: true });
+  assert.equal(queue.lock(dir, 'data'), null, 'the worker waits while the chat holds it');
+  assert.deepEqual(JSON.parse(cli('hold', 'data').stdout), { held: false }, 'a second hold is refused');
+  cli('release', 'data');
+  const release = queue.lock(dir, 'data');
+  assert.ok(release);
+  assert.deepEqual(JSON.parse(cli('hold', 'data').stdout), { held: false }, 'busy while the worker writes');
+  cli('release', 'data');
+  assert.equal(queue.held(dir, 'data'), true, 'release never removes a process lock');
+  release();
+  fs.writeFileSync(path.join(dir, 'locks', 'data.lock'), `until:${Date.now() - 1}`);
+  assert.ok(queue.lock(dir, 'data'), 'an expired hold is taken over');
+});

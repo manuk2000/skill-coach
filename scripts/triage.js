@@ -100,11 +100,12 @@ function triage(facts, row, dir, options = {}) {
   const after = setting(dir, skill, 'score_after_run', (v) => v === 'on' || v === 'off') || 'on';
   if (after === 'off' && reason !== 'analyze') return { reason: null, skip: 'score_after_run is off' };
 
-  // Already scored automatically in this session: a correction replaces that scoring, a
-  // request adds its own row, anything else is skipped.
+  // Already scored in this session: a correction replaces that scoring, a request adds
+  // its own row, anything else (analyze included) is skipped.
   const earlier = scoredInSession(readNotes(dir, skill), row.session);
   let replaces = null;
-  if (earlier.length > 0 && reason !== 'analyze') {
+  if (earlier.length > 0 && reason === 'analyze') return { reason: null, skip: 'already scored in this session' };
+  if (earlier.length > 0) {
     if (reason === 'correction') replaces = earlier[earlier.length - 1].fix;
     else if (!requestSeen) return { reason: null, skip: 'already scored in this session' };
   }
