@@ -4,8 +4,9 @@ description: >
   Carries out the judge's decision for skill-coach: recovers interrupted changes,
   routes the fix by the user's settings, backs up and applies it or files it as a
   proposal, updates the skill's notes and score table, and returns a one-line footer.
-  Owns the data formats in the skill-coach data folder. Invoked by the run-end and
-  analyze skills after the judge; never decides what is wrong with a run.
+  Owns the data formats in the skill-coach data folder. Run by skill-coach's background
+  worker after the judge, and by the analyze skill for an approved proposal; never
+  decides what is wrong with a run.
 tools: Read, Write, Edit, Grep, Glob
 model: sonnet
 ---

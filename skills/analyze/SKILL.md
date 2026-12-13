@@ -23,6 +23,24 @@ or `all`. Without a skill name, cover every skill.
 Every count you show carries the total it is out of ("3 of 41 runs"). Never show a
 bare number.
 
+skill-coach scores runs in the background and never writes to a chat; this report is
+where its results are read.
+
+## 0. Background results since last time
+
+Run `node <plugin_root>/scripts/summary.js --since <last_analyze>` (`last_analyze` from
+`config.json`; leave `--since` out when it is missing). It prints `{count, rows}`, one row
+per finished background job, sorted with changes applied first, then failures, then
+proposals, then plain scores. Show them in that order:
+
+- **Applied in the background** (`kind: auto`) — each with its skill, the change and its
+  undo command, so the user sees every change made without them first.
+- **Failed** (`kind: failed`) — what failed, including anything the guard put back.
+- **Waiting for approval** (`kind: proposal`) — they are handled in §2.
+- **Scores** (`kind: score`) — one line each.
+
+When `count` is 0, say "No background results since <date>." in one line.
+
 ## 1. Changed since last time
 
 List the entries in `<data_dir>/changes.md` dated on or after `last_analyze` in
@@ -37,6 +55,12 @@ it has `- file N:` lines), why and evidence. Say when one is marked
 `- untested: yes` — the run never managed what it adds. Ask the user to approve or
 reject each, in one message, and wait for the answer.
 
+Before acting on the answer, run `node <plugin_root>/scripts/queue.js hold data`. When
+it prints `{"held":false}`, the background is writing to the data folder: say
+"skill-coach is busy in the background — try again in a minute" and stop. When it prints
+`{"held":true}`, carry out the answers below, then run
+`node <plugin_root>/scripts/queue.js release data` (also when a step failed).
+
 - **Approve** → call the subagent `skill-coach:worker` with `plugin_root`,
   `data_dir`, the proposal's skill with its `skill_dir` and `rubric_path`,
   `session_id`, `decision: null` and `approved: <proposal id>`. A proposal with
@@ -48,8 +72,8 @@ reject each, in one message, and wait for the answer.
 
 ## 3. Rates per skill and family
 
-For the period, per skill: its mode (`enabled` or `disabled`, read as run-end reads
-it), runs (`run` lines in `ledger.jsonl`), scored runs (rows in
+For the period, per skill: its mode (`enabled` or `disabled`: its own entry in
+`config.json`, else `defaults`, else `disabled`), runs (`run` lines in `ledger.jsonl`), scored runs (rows in
 the notes' Scores table), changes applied (`done` in `changes.md`, not counting kind
 `connect`), changes undone
 (`undone`), proposals waiting. A table, with denominators.
@@ -87,8 +111,10 @@ and suggest `/skill-coach:connect <skill>` for the most used ones.
 
 ## 6. Scoring this session (period `session` only)
 
-For each connected skill whose mode is `enabled`, with a `run` line in this session
-and no Scores row for this session yet: invoke `skill-coach:run-end` with the skill's
-name as the call's argument and `reason: analyze`. A disabled skill is never scored;
-name the ones that ran in one line, with `/skill-coach:enable <skill>`. Other periods
-only report and call no agent.
+Run `node <plugin_root>/scripts/queue-runs.js analyze --session <session_id>` (add
+`--skill <skill>` when one was named). It queues every run of an enabled, connected
+skill in this session that has no Scores row for this session yet, to be scored in the
+background right away, and prints `{queued}`. Say in one line how many were queued and
+that their results appear in the next `/skill-coach:analyze`. A disabled skill is never
+scored; name the ones that ran in one line, with `/skill-coach:enable <skill>`. Other
+periods only report and queue nothing.

@@ -46,7 +46,8 @@ Change nothing else.
 Say in one line, naming only what is true:
 
 - one skill → *"skill-coach is enabled for `<skill>` from its next run: a run with
-  trouble is scored and may change the skill. `/skill-coach:disable <skill>` turns it
-  off."*
+  trouble is scored in the background and may change the skill; results appear in
+  `/skill-coach:analyze`. `/skill-coach:disable <skill>` turns it off."*
 - `all` → *"skill-coach is enabled for every connected skill, and for skills you
-  connect later. `/skill-coach:disable <skill>` turns one off."*
+  connect later. Runs are scored in the background; results appear in
+  `/skill-coach:analyze`. `/skill-coach:disable <skill>` turns one off."*

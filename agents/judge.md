@@ -2,8 +2,8 @@
 name: judge
 description: >
   Scores one finished run of a skill connected to skill-coach and decides at most one
-  fix. Invoked by the skill-coach run-end and analyze skills with the run's transcript
-  path. Reads the run through the plugin's read-run.js script and the skill's family
+  fix. Run by skill-coach's background worker, with the run's facts and family passed
+  in, or as a subagent with the run's transcript path. Reads the run through the plugin's read-run.js script and the skill's family
   through family.js, plus the general criteria, the skill's rubric and the notes of
   the skill and its family, and returns a decision JSON.
   Never writes any file and never asks the user anything.
@@ -31,10 +31,13 @@ The caller passes these fields:
 | `transcript_path` | the session transcript file |
 | `session_id` | the session id |
 | `reason` | `analyze` · `correction` · `trouble` · `request` · `cost` · `spot-check` |
-| `cost_note` | the hook's note *"skill-coach: cost check due for …"* when run-end saw one, else `null` |
+| `cost_note` | the hook's note *"skill-coach: cost check due for …"* when the run had one, else `null` |
 | `hand_over` | the skill's own list of evidence to look at (may be empty) |
 
 ## Evidence
+
+When the facts block and the family are given to you with your inputs (the background
+worker passes them), use them as they are and skip steps 1 and 2.
 
 1. Run `node <plugin_root>/scripts/read-run.js --transcript <transcript_path> --skill <skill>`.
    It prints a facts block. A value it could not find is `null`.
@@ -127,7 +130,7 @@ before deducting ("no problem" is not a correction).
 - **Requests.** Follow "Requests" in the criteria. What the user asked is in
   `started_by` and `user_messages`; compare it with the steps in the skill's
   `SKILL.md`. Apply the lasting-or-one-off test to every request, whatever `reason`
-  says: `reason: request` only means run-end saw one, in the prompt that started the
+  says: `reason: request` only means one was seen, in the prompt that started the
   run or in a later message. A message in `user_messages` after the footer that asks
   to add something to the skill ("add this to the skill", "do this every time") is
   lasting by the user's own words. A request found only in `started_by` is lasting

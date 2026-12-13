@@ -154,7 +154,7 @@ A fix is chosen when **any** of these holds:
 | any single unit of work | below 7 — a rubric may set its own number |
 | any must-not in the skill's rubric | always, whatever the score |
 | `general.effort-mismatch` | at −3 or worse, always |
-| `general.oversized-result`, on a run where run-end passed a cost note | always |
+| `general.oversized-result`, on a run that came with a cost note | always |
 | `general.model-mismatch` | always, on any scored run — a spot check included |
 | a lasting request (see "Requests") | always |
 | `general.secret-exposed` | always, reported first |
